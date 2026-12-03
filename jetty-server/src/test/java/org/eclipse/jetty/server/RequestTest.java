@@ -34,6 +34,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
@@ -80,9 +81,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
@@ -902,24 +909,124 @@ public class RequestTest
     @Test
     public void testConnectRequestURLDifferentThanHost() throws Exception
     {
-        final AtomicReference<String> resultRequestURL = new AtomicReference<>();
-        final AtomicReference<String> resultRequestURI = new AtomicReference<>();
-        _handler._checker = (request, response) ->
-        {
-            resultRequestURL.set(request.getRequestURL().toString());
-            resultRequestURI.set(request.getRequestURI());
-            return true;
-        };
+        _handler._checker = (request, response) -> true;
 
         String rawResponse = _connector.getResponse(
             "CONNECT myhost:9999 HTTP/1.1\n" +
-                "Host: otherhost:8888\n" + // per spec, this is ignored if request-target is authority-form
+                "Host: otherhost:8888\n" +
+                "Connection: close\n" +
+                "\n");
+        HttpTester.Response response = HttpTester.parseResponse(rawResponse);
+        assertThat(response.getStatus(), is(HttpStatus.BAD_REQUEST_400));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"myhost,200", "MyHost,200", "otherhost,400"})
+    public void testConnectRequestHostWithoutPort(String host, int status) throws Exception
+    {
+        _handler._checker = (request, response) -> true;
+
+        String rawResponse = _connector.getResponse(
+            "CONNECT myhost:9999 HTTP/1.1\n" +
+                "Host: " + host + "\n" +
+                "Connection: close\n" +
+                "\n");
+        HttpTester.Response response = HttpTester.parseResponse(rawResponse);
+        assertThat(response.getStatus(), is(status));
+    }
+
+    public static Stream<Arguments> authorityHostCases()
+    {
+        return Stream.of(
+            Arguments.of("http://myhost:8888/", "myhost:8888", HttpStatus.OK_200),
+            Arguments.of("http://MyHost:8888/", "myhost:8888", HttpStatus.OK_200),
+            Arguments.of("http://myhost/", "myhost:80", HttpStatus.OK_200),
+            Arguments.of("http://myhost:80/", "myhost", HttpStatus.OK_200),
+            Arguments.of("https://myhost/", "myhost:443", HttpStatus.OK_200),
+            Arguments.of("http://[::1]:8888/", "[::1]:8888", HttpStatus.OK_200),
+            Arguments.of("http://myhost:8888/", "wrong:666", HttpStatus.BAD_REQUEST_400),
+            Arguments.of("http://myhost:8888/", "wrong:8888", HttpStatus.BAD_REQUEST_400),
+            Arguments.of("http://myhost:8888/", "myhost:666", HttpStatus.BAD_REQUEST_400),
+            Arguments.of("http://myhost:8888/", "myhost", HttpStatus.BAD_REQUEST_400),
+            Arguments.of("http://myhost/", "myhost:443", HttpStatus.BAD_REQUEST_400),
+            Arguments.of("https://myhost/", "myhost:80", HttpStatus.BAD_REQUEST_400),
+            Arguments.of("http://[::1]:8888/", "[::2]:8888", HttpStatus.BAD_REQUEST_400)
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("authorityHostCases")
+    public void testAbsoluteURIAuthorityHost(String uri, String host, int status) throws Exception
+    {
+        _handler._checker = (request, response) -> true;
+
+        String rawResponse = _connector.getResponse(
+            "GET " + uri + " HTTP/1.1\n" +
+                "Host: " + host + "\n" +
+                "Connection: close\n" +
+                "\n");
+        HttpTester.Response response = HttpTester.parseResponse(rawResponse);
+        assertThat(response.getStatus(), is(status));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"RFC2616", "RFC2616_LEGACY", "LEGACY"})
+    public void testAbsoluteURIAuthorityHostMismatchAllowedByCompliance(String compliance) throws Exception
+    {
+        _handler._checker = (request, response) -> "myhost".equals(request.getServerName());
+        _connector.getBean(HttpConnectionFactory.class).setHttpCompliance(HttpCompliance.valueOf(compliance));
+
+        String rawResponse = _connector.getResponse(
+            "GET http://myhost:8888/ HTTP/1.1\n" +
+                "Host: wrong:666\n" +
                 "Connection: close\n" +
                 "\n");
         HttpTester.Response response = HttpTester.parseResponse(rawResponse);
         assertThat(response.getStatus(), is(HttpStatus.OK_200));
-        assertThat("request.getRequestURL", resultRequestURL.get(), is("http://myhost:9999"));
-        assertThat("request.getRequestURI", resultRequestURI.get(), is(nullValue()));
+    }
+
+    @Test
+    public void testAbsoluteURIAuthorityHostMismatchCustomCompliance() throws Exception
+    {
+        _handler._checker = (request, response) -> true;
+        String request = "GET http://myhost:8888/ HTTP/1.1\n" +
+            "Host: wrong:666\n" +
+            "Connection: close\n" +
+            "\n";
+
+        // CUSTOM0 is shared by the whole JVM, so restore its sections afterwards.
+        EnumSet<HttpComplianceSection> original = EnumSet.copyOf(HttpCompliance.CUSTOM0.sections());
+        try
+        {
+            HttpCompliance.CUSTOM0.sections().clear();
+            HttpCompliance.CUSTOM0.sections().addAll(HttpCompliance.RFC7230.sections());
+            _connector.getBean(HttpConnectionFactory.class).setHttpCompliance(HttpCompliance.CUSTOM0);
+            assertThat(_connector.getResponse(request), startsWith("HTTP/1.1 400"));
+
+            HttpCompliance.CUSTOM0.sections().remove(HttpComplianceSection.MISMATCHED_AUTHORITY);
+            assertThat(_connector.getResponse(request), startsWith("HTTP/1.1 200"));
+        }
+        finally
+        {
+            HttpCompliance.CUSTOM0.sections().clear();
+            HttpCompliance.CUSTOM0.sections().addAll(original);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"evil.example", "myhost:666"})
+    public void testAbsoluteURIAuthorityDuplicateHost(String secondHost) throws Exception
+    {
+        _handler._checker = (request, response) -> true;
+
+        String rawResponse = _connector.getResponse(
+            "GET http://myhost:8888/ HTTP/1.1\n" +
+                "Host: myhost:8888\n" +
+                "Host: " + secondHost + "\n" +
+                "Connection: close\n" +
+                "\n");
+        HttpTester.Response response = HttpTester.parseResponse(rawResponse);
+        assertThat(response.getStatus(), is(HttpStatus.BAD_REQUEST_400));
     }
 
     @Test
@@ -979,7 +1086,7 @@ public class RequestTest
         results.clear();
         response = _connector.getResponse(
             "GET http://myhost:8888/ HTTP/1.1\n" +
-                "Host: wrong:666\n" +
+                "Host: myhost:8888\n" +
                 "Connection: close\n" +
                 "\n");
         i = 0;
@@ -988,6 +1095,15 @@ public class RequestTest
         assertEquals("0.0.0.0", results.get(i++));
         assertEquals("myhost", results.get(i++));
         assertEquals("8888", results.get(i++));
+
+        results.clear();
+        response = _connector.getResponse(
+            "GET http://myhost:8888/ HTTP/1.1\n" +
+                "Host: wrong:666\n" +
+                "Connection: close\n" +
+                "\n");
+        assertThat(response, containsString(" 400 "));
+        assertThat(results, empty());
 
         results.clear();
         response = _connector.getResponse(

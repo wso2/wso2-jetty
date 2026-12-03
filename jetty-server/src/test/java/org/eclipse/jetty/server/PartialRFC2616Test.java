@@ -23,6 +23,7 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+import org.eclipse.jetty.http.HttpCompliance;
 import org.eclipse.jetty.http.HttpFields;
 import org.eclipse.jetty.http.HttpParser;
 import org.eclipse.jetty.server.LocalConnector.LocalEndPoint;
@@ -414,8 +415,16 @@ public class PartialRFC2616Test
     public void test521() throws Exception
     {
         // Default Host
+        String request = "GET http://VirtualHost:8888/path/R1 HTTP/1.1\n" + "Host: wronghost\n" + "Connection: close\n" + "\n";
+
+        // A Host header that does not match the absolute URI authority is rejected in the default
+        // RFC7230 compliance mode, but the RFC2616 behaviour is still available in the RFC2616 mode.
+        String response = connector.getResponse(request);
+        checkContains(response, 0, "HTTP/1.1 400", "Mismatched authority");
+
+        connector.getBean(HttpConnectionFactory.class).setHttpCompliance(HttpCompliance.RFC2616);
         int offset = 0;
-        String response = connector.getResponse("GET http://VirtualHost:8888/path/R1 HTTP/1.1\n" + "Host: wronghost\n" + "Connection: close\n" + "\n");
+        response = connector.getResponse(request);
         offset = checkContains(response, offset, "HTTP/1.1 200", "Virtual host") + 1;
         offset = checkContains(response, offset, "Virtual Dump", "Virtual host") + 1;
         offset = checkContains(response, offset, "pathInfo=/path/R1", "Virtual host") + 1;

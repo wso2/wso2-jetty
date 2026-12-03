@@ -601,17 +601,17 @@ public abstract class RFC2616BaseTest
     public void test52VirtualHostAbsoluteURIWithHostHeader() throws Exception
     {
         // Virtual Host as Absolute URI (with Host header)
-
+        // A Host header that does not match the absolute URI authority is rejected in the
+        // default RFC7230 compliance mode (HttpComplianceSection.MISMATCHED_AUTHORITY).
         StringBuffer req7 = new StringBuffer();
         req7.append("GET http://VirtualHost/tests/ HTTP/1.1\n");
-        req7.append("Host: localhost\n"); // is ignored (would normally trigger default context)
+        req7.append("Host: localhost\n");
         req7.append("Connection: close\n");
         req7.append("\n");
 
         HttpTester.Response response = http.request(req7);
 
-        assertEquals(HttpStatus.OK_200, response.getStatus(), "5.2 Virtual Host as AbsoluteURI (and Host header)");
-        assertThat("5.2 Virtual Host as AbsoluteURI (and Host header)", response.getContent(), Matchers.containsString("VirtualHost DOCRoot"));
+        assertEquals(HttpStatus.BAD_REQUEST_400, response.getStatus(), "5.2 Virtual Host as AbsoluteURI (and Host header)");
     }
 
     /**

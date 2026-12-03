@@ -204,7 +204,7 @@ public class ForwardedRequestCustomizerTest
             Arguments.of(new Request("IPv4 in Request Line")
                     .headers(
                         "GET https://1.2.3.4:2222/ HTTP/1.1",
-                        "Host: wrong"
+                        "Host: 1.2.3.4:2222"
                     ),
                 new Expectations()
                     .scheme("https").serverName("1.2.3.4").serverPort(2222)
@@ -214,7 +214,7 @@ public class ForwardedRequestCustomizerTest
             Arguments.of(new Request("IPv6 in Request Line")
                     .headers(
                         "GET http://[::1]:2222/ HTTP/1.1",
-                        "Host: wrong"
+                        "Host: [::1]:2222"
                     ),
                 new Expectations()
                     .scheme("http").serverName("[::1]").serverPort(2222)
@@ -896,7 +896,7 @@ public class ForwardedRequestCustomizerTest
                     .configureCustomizer((customizer) -> customizer.setSslIsSecure(false))
                     .headers(
                         "GET https://alt.example.net/foo HTTP/1.1",
-                        "Host: myhost",
+                        "Host: alt.example.net",
                         "X-Forwarded-Proto: http",
                         "Proxy-Ssl-Id: Wibble"
                     ),
@@ -926,7 +926,7 @@ public class ForwardedRequestCustomizerTest
                     .configureCustomizer((customizer) -> customizer.setSslIsSecure(true))
                     .headers(
                         "GET https://alt.example.net/foo HTTP/1.1",
-                        "Host: myhost",
+                        "Host: alt.example.net",
                         "X-Proxied-Https: off", // this wins for scheme and secure
                         "Proxy-Ssl-Id: Wibble"
                     ),
@@ -941,7 +941,7 @@ public class ForwardedRequestCustomizerTest
                     .configureCustomizer((customizer) -> customizer.setSslIsSecure(true))
                     .headers(
                         "GET https://alt.example.net/foo HTTP/1.1",
-                        "Host: myhost",
+                        "Host: alt.example.net",
                         "Proxy-Ssl-Id: Wibble",
                         "X-Proxied-Https: off" // this wins for scheme and secure
                     ),
@@ -956,7 +956,7 @@ public class ForwardedRequestCustomizerTest
                     .configureCustomizer((customizer) -> customizer.setSslIsSecure(false))
                     .headers(
                         "GET https://alt.example.net/foo HTTP/1.1",
-                        "Host: myhost",
+                        "Host: alt.example.net",
                         "X-Proxied-Https: off",
                         "Proxy-Ssl-Id: Wibble",
                         "Proxy-auth-cert: 0123456789abcdef"
@@ -973,7 +973,7 @@ public class ForwardedRequestCustomizerTest
                     .configureCustomizer((customizer) -> customizer.setSslIsSecure(false))
                     .headers(
                         "GET https://alt.example.net/foo HTTP/1.1",
-                        "Host: myhost",
+                        "Host: alt.example.net",
                         "Proxy-Ssl-Id: Wibble",
                         "Proxy-auth-cert: 0123456789abcdef",
                         "X-Proxied-Https: off"
